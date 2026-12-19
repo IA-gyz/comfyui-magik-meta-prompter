@@ -88,6 +88,8 @@ The update archives preserve existing pack assets, but do not supply `danbooru_t
 | `js/magik_nl_random_filters.js` | Shared filter controls, favorites snapshots, debounced match count |
 | `js/magik_nl_search_panel.js` and `.css` | Character search/selection modal and database filter metadata |
 | `presets/` | Runtime background preset files shared by the two variants |
+| `waifudb_update/magik_waifudb.py` | Bundled copy of the updated WaifuDB backend; install it into the WaifuDB pack directory per section 2, not into this pack |
+| `tests/` | Hermetic unittest suite for the backend contracts; not loaded by ComfyUI at runtime |
 | External `magik_waifudb.py` | SQLite character queries, random provider, match count and search routes |
 
 ### Execution flow
@@ -142,8 +144,11 @@ Indices below are zero-based and are part of the API contract.
 | 6 | model — MODEL | DEBUG — STRING |
 | 7 | clip — CLIP | Wrapped Index — INT |
 | 8 | Phase — INT | model — MODEL |
-| 9 | — | clip — CLIP |
+| 9 | Prompt_bis — STRING | clip — CLIP |
 | 10 | — | Phase — INT |
+| 11 | — | Prompt_bis — STRING |
+
+`Prompt_bis` (v28) renders the alternate description mode for the same execution — the opposite of the mode `Prompt` follows via `Use NL` — using the same combo, character, phase, and sources; see section 20.
 
 `CHAR_NAME` is derived from the first comma-separated, cleaned Face tag; it falls back to `Girl` when Face is empty. It is not necessarily the database display name. `FACE` combines identity text with the node's wildcard/phase keyword extraction and enabled age-related additions. `DEBUG` contains the selected phase source/template and warnings; JSON DEBUG also includes QT text.
 
@@ -515,6 +520,7 @@ All routes are relative to the ComfyUI server. Prompt-pack routes are registered
 | Method | Path | Function |
 |---|---|---|
 | GET | `/magik_nl_meta_prompter/lora_options` | LoRA filename array beginning with `None` |
+| POST | `/magik_nl_meta_prompter/path_exists` | Checklist path probe; body `{"path": ...}`, returns `{"exists": boolean}`; relative paths resolve against the ComfyUI output directory; non-text path returns 400 |
 | POST | `/magik_nl_meta_prompter/bg_save_preset` | Save standard background preset |
 | GET | `/magik_nl_meta_prompter/bg_list_presets` | List standard/shared preset names |
 | POST | `/magik_nl_meta_prompter/bg_load_preset` | Load standard preset |
@@ -653,7 +659,13 @@ A useful regression pass covers:
 - Resize notifications do not grow width repeatedly; collapsing can reduce height.
 - A live browser recording verifies workflow-load timing; a live ComfyUI run verifies executed UI payloads and model patching.
 
-Development checks already performed used isolated DOM harnesses, JavaScript module syntax checks, temporary SQLite fixtures, and mocked ComfyUI interfaces for both Python execution paths. These harnesses are not bundled as installed custom-node files. They do not substitute for live ComfyUI, real model/VRAM, or browser visual testing.
+Development checks already performed used isolated DOM harnesses, JavaScript module syntax checks, temporary SQLite fixtures, and mocked ComfyUI interfaces for both Python execution paths. The original DOM/SQLite harnesses are not bundled. The bundled `tests/` directory does ship a hermetic unittest suite covering the backend contracts: settings validation, backend/frontend manifest synchronization, the 23 socket names, both schemas (IDs and input/output order including `Prompt_bis`), route registration, the extension entrypoint, LoRA stack/trigger filtering, character randomization, NL clothing progression, and the checklist builder. Run it from the workspace root inside the isolated dev environment:
+
+```text
+.dev-comfyui/dev-venv/bin/python -m unittest discover -s comfyui-magik-meta-prompter/tests -v
+```
+
+The suite stubs the ComfyUI modules and needs no server, database, torch, or network. It does not substitute for live ComfyUI, real model/VRAM, or browser visual testing.
 
 ## 20. Complete settings reference
 
