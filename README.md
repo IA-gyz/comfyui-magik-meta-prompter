@@ -520,7 +520,7 @@ All routes are relative to the ComfyUI server. Prompt-pack routes are registered
 | Method | Path | Function |
 |---|---|---|
 | GET | `/magik_nl_meta_prompter/lora_options` | LoRA filename array beginning with `None` |
-| POST | `/magik_nl_meta_prompter/path_exists` | Checklist path probe; body `{"path": ...}`, returns `{"exists": boolean}`; relative paths resolve against the ComfyUI output directory; non-text path returns 400 |
+| POST | `/magik_nl_meta_prompter/path_exists` | Checklist path probe; body `{"path": ...}`, returns `{"exists": boolean}`; relative paths resolve against the ComfyUI output directory; non-text or malformed-JSON body returns 400 |
 | POST | `/magik_nl_meta_prompter/bg_save_preset` | Save standard background preset |
 | GET | `/magik_nl_meta_prompter/bg_list_presets` | List standard/shared preset names |
 | POST | `/magik_nl_meta_prompter/bg_load_preset` | Load standard preset |
@@ -535,6 +535,8 @@ All routes are relative to the ComfyUI server. Prompt-pack routes are registered
 | POST | `/custom_character_search/char_update` | Update character data |
 | GET | `/custom_character_search/thumbnail/{char_id}` | Character thumbnail |
 | GET | `/custom_character_search/auto_25` | Backend's automatic character listing |
+
+`path_exists` reports whether any filesystem path visible to the server process exists (checklist validation only; it returns no file content). Preset names are confined to the pack-local `presets/` directory — names that would escape it are rejected with 400. On servers where workflows are shared or untrusted, note that any workflow can probe path existence; access control is ComfyUI's network binding.
 
 Preset save body: `preset_name`, optional `overwrite`, and the five preset fields. List returns `status` and `presets`; load body is `{ "preset_name": "name" }` and returns `status`/`data`. Save returns `success`, `exists`, or `error` status in its JSON.
 

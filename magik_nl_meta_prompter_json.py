@@ -45,6 +45,15 @@ _MAX_LORA_CACHE_ENTRIES = 12
 BG_PRESETS_DIR = os.path.join(os.path.dirname(__file__), "presets")
 os.makedirs(BG_PRESETS_DIR, exist_ok=True)
 
+def _resolve_preset_path(preset_name):
+    """Resolve a preset name to a path inside BG_PRESETS_DIR, or None if the
+    name would escape the directory (absolute paths, ../, subdirectories)."""
+    base = os.path.realpath(BG_PRESETS_DIR)
+    path = os.path.realpath(os.path.join(base, f"{preset_name}.json"))
+    if os.path.dirname(path) != base:
+        return None
+    return path
+
 
 @PromptServer.instance.routes.post('/magik_nl_meta_prompter_json/bg_save_preset')
 async def magik_bg_save_preset(request):
@@ -56,8 +65,9 @@ async def magik_bg_save_preset(request):
         if not preset_name:
             return web.json_response({"status": "error", "message": "No valid keyword found in 'fix' area for preset name."}, status=400)
 
-        filename = f"{preset_name}.json"
-        preset_path = os.path.join(BG_PRESETS_DIR, filename)
+        preset_path = _resolve_preset_path(preset_name)
+        if preset_path is None:
+            return web.json_response({"status": "error", "message": "Invalid preset name."}, status=400)
 
         if os.path.exists(preset_path) and not overwrite:
             return web.json_response({"status": "exists", "message": f"Preset '{preset_name}' already exists."})
@@ -97,8 +107,9 @@ async def magik_bg_load_preset(request):
         if not preset_name:
             return web.json_response({"status": "error", "message": "No preset name provided."}, status=400)
 
-        filename = f"{preset_name}.json"
-        preset_path = os.path.join(BG_PRESETS_DIR, filename)
+        preset_path = _resolve_preset_path(preset_name)
+        if preset_path is None:
+            return web.json_response({"status": "error", "message": "Invalid preset name."}, status=400)
 
         if not os.path.exists(preset_path):
             return web.json_response({"status": "error", "message": f"Preset '{preset_name}' does not exist."}, status=404)
@@ -577,6 +588,8 @@ class MagikNLMetaPrompterJSON(io.ComfyNode):
         need answered here (we don't care about an existing file's content
         changing, only about the list of available files)."""
         if not dir_path:
+            if warnings is not None:
+                warnings.append("Missing phase path: no template directory configured.")
             return "", ""
         if not os.path.isdir(dir_path):
             if warnings is not None:
@@ -667,7 +680,7 @@ class MagikNLMetaPrompterJSON(io.ComfyNode):
         erroring out the whole node."""
         try:
             parsed = json.loads(template_text)
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError, RecursionError) as e:
             if warnings is not None:
                 warnings.append(f"Head-visibility check skipped: template isn't valid JSON ({e})")
             return set()

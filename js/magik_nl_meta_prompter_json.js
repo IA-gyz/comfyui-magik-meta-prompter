@@ -1522,7 +1522,10 @@ class MagikNLMetaJSONUIController {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload),
-                }).then(res => res.json()).then(data => {
+                }).then(res => {
+                    if (!res.ok) throw new Error(`Server returned ${res.status}`);
+                    return res.json();
+                }).then(data => {
                     if (data.status === "exists") {
                         if (confirm(`⚠️ A preset named "${name}" already exists.\n\nOverwrite it?`)) {
                             sendSaveRequest(true);
@@ -1533,6 +1536,8 @@ class MagikNLMetaJSONUIController {
                     } else {
                         alert("Error saving preset: " + data.message);
                     }
+                }).catch(err => {
+                    alert("Error saving preset: " + err.message);
                 });
             };
             sendSaveRequest(false);
@@ -1545,9 +1550,12 @@ class MagikNLMetaJSONUIController {
         loadBtn.onclick = (e) => {
             e.stopPropagation();
             fetch('/magik_nl_meta_prompter_json/bg_list_presets')
-                .then(res => res.json())
+                .then(res => {
+                    if (!res.ok) throw new Error(`Server returned ${res.status}`);
+                    return res.json();
+                })
                 .then(data => {
-                    if (data.status !== "success" || !data.presets.length) {
+                    if (data.status !== "success" || !Array.isArray(data.presets) || !data.presets.length) {
                         alert("No saved presets found in the presets folder.");
                         return;
                     }
@@ -1580,7 +1588,10 @@ class MagikNLMetaJSONUIController {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ preset_name: pName }),
-                            }).then(res => res.json()).then(resData => {
+                            }).then(res => {
+                                if (!res.ok) throw new Error(`Server returned ${res.status}`);
+                                return res.json();
+                            }).then(resData => {
                                 if (resData.status === "success" && resData.data) {
                                     const d = resData.data;
                                     setW(`bg_fix_${index}`, d.fix || "");
@@ -1598,6 +1609,9 @@ class MagikNLMetaJSONUIController {
                                     setTimeout(() => loadBtn.style.backgroundColor = "#37474f", 300);
                                 }
                                 dropdown.remove();
+                            }).catch(err => {
+                                dropdown.remove();
+                                alert("Could not load preset: " + err.message);
                             });
                         };
                         dropdown.appendChild(item);
@@ -1609,6 +1623,9 @@ class MagikNLMetaJSONUIController {
                         document.removeEventListener("mousedown", closeDropdown);
                     };
                     setTimeout(() => document.addEventListener("mousedown", closeDropdown), 10);
+                })
+                .catch(err => {
+                    alert("Could not load presets: " + err.message);
                 });
         };
 

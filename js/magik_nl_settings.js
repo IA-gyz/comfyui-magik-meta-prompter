@@ -18,7 +18,10 @@ export function createSettingsStore(node, variant) {
         queueMicrotask(() => { pending = false; flush(); });
     };
     for (const [name, definition] of Object.entries(definitions)) {
-        const proxy = { name, options: {values: definition.options || []}, callback: changed };
+        const dflt = definition.default;
+        const type = typeof dflt === "boolean" ? "BOOLEAN"
+            : typeof dflt === "number" ? "FLOAT" : "STRING";
+        const proxy = { name, type, options: {values: definition.options || []}, callback: changed };
         Object.defineProperty(proxy, "value", {
             get: () => values[name],
             set: value => { values[name] = value; changed(); },

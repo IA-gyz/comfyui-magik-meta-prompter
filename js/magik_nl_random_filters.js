@@ -40,8 +40,15 @@ export function createRandomFilterSection(controller, index, prefix) {
                 const response = await api.fetchApi("/custom_character_search/random_count", {
                     method: "POST", headers: { "Content-Type": "application/json" }, body: key,
                 });
+                if (!response.ok) {
+                    let msg = `HTTP ${response.status}`;
+                    try {
+                        const b = await response.json();
+                        if (b && b.error) msg = b.error;
+                    } catch { /* non-JSON error body — keep the status message */ }
+                    throw new Error(msg);
+                }
                 const data = await response.json();
-                if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
                 if (!Number.isInteger(data.count) || data.count < 0) throw new Error("Invalid count response");
                 if (sequence !== countSequence) return;
                 matchCount.textContent = data.count === 0 ? "0 matching characters — adjust filters before running" : `${data.count.toLocaleString()} matching character${data.count === 1 ? "" : "s"}`;

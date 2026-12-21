@@ -738,7 +738,7 @@ function createCharSelect({ onSelect } = {}) {
                 close();
             }
         } else if (e.key === "Escape") {
-            if (isOpen) close();
+            if (isOpen) { close(); e.stopPropagation(); }
         }
     });
 
@@ -1144,8 +1144,15 @@ async function openEditModal(charData, onSaved) {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ char_id: charData.char_id, updates }),
             });
+            if (!res.ok) {
+                let msg = `Server returned ${res.status}`;
+                try {
+                    const body = await res.json();
+                    if (body && body.error) msg = body.error;
+                } catch { /* non-JSON error body — keep the status message */ }
+                throw new Error(msg);
+            }
             const result = await res.json();
-            if (!res.ok || result.error) throw new Error(result.error || `Server returned ${res.status}`);
 
             setEditStatus("Saved!", false);
             Object.assign(charData, updates);
@@ -1356,7 +1363,10 @@ async function openSearchPanel(node, index, filtersData) {
     charDropdown.setSearchMode();
     modal.querySelector("#magikCharSlot").appendChild(charDropdown);
 
+    let seriesRequest = 0;
+
     async function loadSeries(seriesName) {
+        const requestId = ++seriesRequest;
         showError(modal, "");
         if (!seriesName) { charDropdown.setSearchMode(); return; }
         setLoading(modal, true, "Loading characters…");
@@ -1364,12 +1374,14 @@ async function openSearchPanel(node, index, filtersData) {
             const res = await fetch(`/custom_character_search/series_chars?series=${encodeURIComponent(seriesName)}`);
             if (!res.ok) throw new Error(`Server returned ${res.status}`);
             const data = await res.json();
+            if (requestId !== seriesRequest || !overlay.isConnected) return;
             if (data.error) throw new Error(data.error);
             charDropdown.setSeriesItems(Array.isArray(data) ? data : []);
             setLoading(modal, false);
             pushRecentSeries(seriesName);
             renderRecentSeries(recentPillClick);
         } catch (err) {
+            if (requestId !== seriesRequest || !overlay.isConnected) return;
             setLoading(modal, false);
             showError(modal, "Could not load characters: " + err.message);
             charDropdown.setSearchMode();
@@ -1401,6 +1413,10 @@ async function openSearchPanel(node, index, filtersData) {
     modal.querySelector("#magikCopyBtn")?.addEventListener("click", () => {
         const text = buildPreviewText(selectionData, modal);
         if (!text) return;
+        if (!navigator.clipboard) {
+            showError(modal, "Clipboard unavailable (requires HTTPS or localhost).");
+            return;
+        }
         navigator.clipboard.writeText(text).then(() => {
             const btn = modal.querySelector("#magikCopyBtn");
             btn.classList.add("waifudb-copied");
@@ -1634,7 +1650,10 @@ async function openTraitPanel(node, index, filtersData) {
     let currentResults = [];
     const resultCountEl = modal.querySelector("#tfResultCount");
 
+    let tfRequest = 0;
+
     modal.querySelector("#tfSearchBtn").addEventListener("click", async () => {
+        const requestId = ++tfRequest;
         showError(modal, "");
         resultDrop.setItems([]);
         resultCountEl.style.display = "none";
@@ -1659,6 +1678,7 @@ async function openTraitPanel(node, index, filtersData) {
                 throw new Error(body.error || `Server returned ${res.status}`);
             }
             const data = await res.json();
+            if (requestId !== tfRequest || !overlay.isConnected) return;
             if (data.error) throw new Error(data.error);
             currentResults = Array.isArray(data) ? data : [];
 
@@ -1675,6 +1695,7 @@ async function openTraitPanel(node, index, filtersData) {
             })));
             setLoading(modal, false);
         } catch (err) {
+            if (requestId !== tfRequest || !overlay.isConnected) return;
             setLoading(modal, false);
             showError(modal, "Search failed: " + err.message);
         }
@@ -1688,6 +1709,10 @@ async function openTraitPanel(node, index, filtersData) {
     modal.querySelector("#magikCopyBtn")?.addEventListener("click", () => {
         const text = buildPreviewText(selectionData, modal);
         if (!text) return;
+        if (!navigator.clipboard) {
+            showError(modal, "Clipboard unavailable (requires HTTPS or localhost).");
+            return;
+        }
         navigator.clipboard.writeText(text).then(() => {
             const btn = modal.querySelector("#magikCopyBtn");
             btn.classList.add("waifudb-copied");
@@ -1706,7 +1731,13 @@ async function openTraitPanel(node, index, filtersData) {
         openSearchPanel(node, index, filtersData);
     });
 
-    overlay.addEventListener("click", e => { if (e.target === overlay) document.body.removeChild(overlay); });
+    overlay.addEventListener("mousedown", e => {
+        if (e.target !== overlay) return;
+        for (const el of modal.querySelectorAll(".waifudb-dropdown-root")) {
+            if (el.isOpen) return;
+        }
+        document.body.removeChild(overlay);
+    });
     overlay.addEventListener("keydown", e => {
         if (e.key === "Escape") document.body.removeChild(overlay);
     });

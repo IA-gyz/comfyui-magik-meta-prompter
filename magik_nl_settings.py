@@ -50,7 +50,10 @@ async def lora_options(request):
 async def path_exists(request):
     import asyncio
     import os
-    data = await request.json()
+    try:
+        data = await request.json()
+    except ValueError:
+        return web.json_response({"error": "request body must be valid JSON"}, status=400)
     path = data.get("path", "") if isinstance(data, dict) else ""
     if not isinstance(path, str):
         return web.json_response({"error": "path must be text"}, status=400)

@@ -46,6 +46,15 @@ _MAX_LORA_CACHE_ENTRIES = 12
 BG_PRESETS_DIR = os.path.join(os.path.dirname(__file__), "presets")
 os.makedirs(BG_PRESETS_DIR, exist_ok=True)
 
+def _resolve_preset_path(preset_name):
+    """Resolve a preset name to a path inside BG_PRESETS_DIR, or None if the
+    name would escape the directory (absolute paths, ../, subdirectories)."""
+    base = os.path.realpath(BG_PRESETS_DIR)
+    path = os.path.realpath(os.path.join(base, f"{preset_name}.json"))
+    if os.path.dirname(path) != base:
+        return None
+    return path
+
 
 @PromptServer.instance.routes.post('/magik_nl_meta_prompter/bg_save_preset')
 async def magik_bg_save_preset(request):
@@ -57,8 +66,9 @@ async def magik_bg_save_preset(request):
         if not preset_name:
             return web.json_response({"status": "error", "message": "No valid keyword found in 'fix' area for preset name."}, status=400)
 
-        filename = f"{preset_name}.json"
-        preset_path = os.path.join(BG_PRESETS_DIR, filename)
+        preset_path = _resolve_preset_path(preset_name)
+        if preset_path is None:
+            return web.json_response({"status": "error", "message": "Invalid preset name."}, status=400)
 
         if os.path.exists(preset_path) and not overwrite:
             return web.json_response({"status": "exists", "message": f"Preset '{preset_name}' already exists."})
@@ -98,8 +108,9 @@ async def magik_bg_load_preset(request):
         if not preset_name:
             return web.json_response({"status": "error", "message": "No preset name provided."}, status=400)
 
-        filename = f"{preset_name}.json"
-        preset_path = os.path.join(BG_PRESETS_DIR, filename)
+        preset_path = _resolve_preset_path(preset_name)
+        if preset_path is None:
+            return web.json_response({"status": "error", "message": "Invalid preset name."}, status=400)
 
         if not os.path.exists(preset_path):
             return web.json_response({"status": "error", "message": f"Preset '{preset_name}' does not exist."}, status=404)
@@ -569,12 +580,16 @@ class MagikNLMetaPrompter(io.ComfyNode):
             keywords = [k.strip() for k in checklist.split(',') if k.strip()]
             for kw in keywords:
                 if re.search(r'\b' + re.escape(kw) + r'\b', clothes_norm, re.I):
-                    if kw.lower() == "pants":
+                    # CLOTHES_LIFTING_CHECKLIST is user-editable: a stray { or }
+                    # in a keyword would corrupt the {a|b} template (matches the
+                    # JSON variant's _compute_lift_parts sanitization).
+                    safe_kw = kw.replace("{", "").replace("}", "")
+                    if safe_kw.lower() == "pants":
                         lift_parts.append("{pants pull|open pants|downpants}")
-                    elif kw.lower() == "shorts":
+                    elif safe_kw.lower() == "shorts":
                         lift_parts.append("{Shorts aside|Shorts pull}")
                     else:
-                        lift_parts.append(f"{{{kw} lift|{kw} pull}}")
+                        lift_parts.append(f"{{{safe_kw} lift|{safe_kw} pull}}")
         lift_resolved = re.sub(r'\{([^}]+)\}', lambda m: rng.choice(m.group(1).split('|')).strip(), ", ".join(lift_parts))
 
         if p_clo in (2, 3):
@@ -702,18 +717,7 @@ class MagikNLMetaPrompter(io.ComfyNode):
         if index < 1:
             index = 1
 
-        facial_val = kwargs.get("Facial", 160)
-        if facial_val <= 0:
-            facial_val = 160
-        wrapped_index = ((index - 1) % facial_val) + 1
-
-        # CORRECTED SLOT CALCULATION
-        active_combos = kwargs.get("active_combos", 2)
-        if active_combos < 2:
-            active_combos = 2
-        slot = ((index - 1) // facial_val) % active_combos + 1
-
-        # --- CALCULATE PHASE FIRST ---
+        # --- CALCULATE PHASE THRESHOLDS FIRST ---
         raw_phase_thresh = [
             kwargs.get("Posing", 10),
             kwargs.get("Teasing", 20),
@@ -733,6 +737,18 @@ class MagikNLMetaPrompter(io.ComfyNode):
             t = max(t, prev + 1)
             thresholds.append(t)
             prev = t
+
+        # Corrected, not raw (matches the JSON variant): thresholds[-1] is
+        # guaranteed >= every other threshold, so the wraparound reaches every
+        # phase even when the Facial widget is set below earlier thresholds.
+        facial_val = thresholds[-1]
+        wrapped_index = ((index - 1) % facial_val) + 1
+
+        # CORRECTED SLOT CALCULATION
+        active_combos = kwargs.get("active_combos", 2)
+        if active_combos < 2:
+            active_combos = 2
+        slot = ((index - 1) // facial_val) % active_combos + 1
 
         phase = 11
         for i, t in enumerate(thresholds):
