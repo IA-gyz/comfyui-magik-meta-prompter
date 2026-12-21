@@ -28,7 +28,8 @@ ASSETS_THUMBS_DIR = os.path.join(os.path.dirname(__file__), "assets", "thumbs")
 # ---------------------------------------------------------------------------
 # Schema version check — runs at import and refreshes after database changes.
 # Prints a clear error to the ComfyUI console if the DB is outdated so the
-# user knows to re-run csv2sqlite.py rather than seeing cryptic 500 errors.
+# user knows how to recover (reinstall or restore the DB) rather than seeing
+# cryptic 500 errors.
 # ---------------------------------------------------------------------------
 
 _REQUIRED_COLUMNS = {
@@ -43,6 +44,12 @@ _REQUIRED_COLUMNS = {
 _REQUIRED_TABLES = {"characters", "series", "traits", "character_series",
                     "character_traits", "characters_fts"}
 
+_DB_UNAVAILABLE_MSG = (
+    "Database is missing or its schema is outdated. "
+    "Reinstall comfyui-magik-waifudb or restore character_db_modular.sqlite "
+    "from the release ZIP."
+)
+
 def _check_schema() -> bool:
     if not os.path.isfile(DB_PATH):
         return False
@@ -55,7 +62,7 @@ def _check_schema() -> bool:
         missing_tables = _REQUIRED_TABLES - tables
         if missing_tables:
             print(f"\n[WaifuDB] ⚠ DB schema is outdated — missing: {missing_tables}")
-            print("[WaifuDB] ⚠ Please re-run csv2sqlite.py to rebuild the database.\n")
+            print(f"[WaifuDB] ⚠ {_DB_UNAVAILABLE_MSG}\n")
             conn.close()
             return False
         for table, cols in _REQUIRED_COLUMNS.items():
@@ -63,7 +70,7 @@ def _check_schema() -> bool:
             missing_cols = cols - existing
             if missing_cols:
                 print(f"\n[WaifuDB] ⚠ Table '{table}' missing columns: {missing_cols}")
-                print("[WaifuDB] ⚠ Please re-run csv2sqlite.py to rebuild the database.\n")
+                print(f"[WaifuDB] ⚠ {_DB_UNAVAILABLE_MSG}\n")
                 conn.close()
                 return False
         fts_sql = conn.execute("SELECT sql FROM sqlite_master WHERE name='characters_fts'").fetchone()[0] or ""
@@ -242,7 +249,7 @@ def get_random_character(filters=None):
     if not os.path.isfile(DB_PATH):
         raise RuntimeError("WaifuDB database file is missing")
     if not schema_ready():
-        raise RuntimeError("WaifuDB database schema is outdated; rebuild with csv2sqlite.py")
+        raise RuntimeError(f"WaifuDB: {_DB_UNAVAILABLE_MSG}")
     conn = None
     try:
         conn = get_db_connection()
@@ -425,7 +432,7 @@ async def random_character_count(request):
 async def get_filters(request):
     if not schema_ready():
         return web.json_response(
-            {"error": "Database schema is outdated. Please re-run csv2sqlite.py."},
+            {"error": _DB_UNAVAILABLE_MSG},
             status=503
         )
 
@@ -486,7 +493,7 @@ async def get_filters(request):
 async def get_series_chars(request):
     if not schema_ready():
         return web.json_response(
-            {"error": "Database schema is outdated. Please re-run csv2sqlite.py."},
+            {"error": _DB_UNAVAILABLE_MSG},
             status=503
         )
 
@@ -534,14 +541,14 @@ async def get_series_chars(request):
 async def char_search(request):
     """
     Substring character search using FTS5 trigram index.
-    Requires DB rebuilt with csv2sqlite.py (characters_fts table).
+    Requires the characters_fts table (ships with character_db_modular.sqlite).
     Min query length: 3 chars (trigram requirement).
     """
     LIMIT_DEFAULT, LIMIT_MAX = 50, 100
 
     if not schema_ready():
         return web.json_response(
-            {"error": "Database schema is outdated. Please re-run csv2sqlite.py."},
+            {"error": _DB_UNAVAILABLE_MSG},
             status=503
         )
 
@@ -588,7 +595,7 @@ async def char_search(request):
 async def trait_filter(request):
     if not schema_ready():
         return web.json_response(
-            {"error": "Database schema is outdated. Please re-run csv2sqlite.py."},
+            {"error": _DB_UNAVAILABLE_MSG},
             status=503
         )
 
@@ -894,6 +901,8 @@ async def get_thumbnail(request):
     Serve the thumbnail image for a character by char_id.
     Returns the image bytes with the appropriate Content-Type, or 404 if not found.
     """
+    if not schema_ready():
+        return web.json_response({"error": _DB_UNAVAILABLE_MSG}, status=503)
     size = request.query.get("size", "original")
     if size not in ("original", "small", "preview"):
         return web.Response(status=400, text="Invalid picture size")
@@ -955,7 +964,7 @@ async def get_thumbnail(request):
 async def auto_25(request):
     if not schema_ready():
         return web.json_response(
-            {"error": "Database schema is outdated. Please re-run csv2sqlite.py."},
+            {"error": _DB_UNAVAILABLE_MSG},
             status=503
         )
 
